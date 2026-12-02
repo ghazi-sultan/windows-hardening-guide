@@ -175,14 +175,31 @@ Monitoring user activity and system changes is essential for early detection of 
 
 ### 🔧 Action Steps
 
-- **Enable Auditing Policies**
-  - Go to `Local Security Policy` > `Advanced Audit Policy Configuration`.
-  - Enable auditing for:
-    - Logon events
-    - Object access
-    - Privilege use
-    - Policy changes
-    - Account management
+- **Enable and verify Logon auditing**
+  - In an elevated PowerShell session on a lab workstation, run [LoggingAndMonitoring.ps1](LoggingAndMonitoring.ps1). Check its effective Logon policy output for both success and failure. Other audit subcategories can be selected separately in Advanced Audit Policy Configuration.
+  - To test event collection, set the start time and enter the name of an existing, unlocked local test account. In a second terminal, run the displayed `runas` command and enter an incorrect password **once**. Keep the first session open.
+
+    ```powershell
+    $start = Get-Date
+    $labUser = Read-Host 'Local test account name'
+    "runas /user:$env:COMPUTERNAME\$labUser cmd"
+    ```
+
+  - In the first terminal, run the query below. A matching 4625 for the test account after the start time verifies collection. Inspect the logon type and status. If it is absent, check the effective policy, test account, host and time window.
+
+    ```powershell
+    Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625; StartTime = $start } |
+        ForEach-Object {
+            $data = @{}
+            foreach ($field in ([xml]$_.ToXml()).Event.EventData.Data) {
+                $data[$field.Name] = $field.'#text'
+            }
+            if ($data.TargetUserName -eq $labUser) {
+                [pscustomobject]@{ Time = $_.TimeCreated; Event = $_.Id; Account = $data.TargetUserName
+                    LogonType = $data.LogonType; Status = $data.Status; SubStatus = $data.SubStatus }
+            }
+        }
+    ```
 
 - **Configure Windows Event Viewer**
   - Open Event Viewer and set up custom views for critical security logs.
@@ -197,8 +214,8 @@ Monitoring user activity and system changes is essential for early detection of 
     - Enable script block logging and transcription.
 
 - **Set Up Log Retention Policies**
-  - Ensure that logs are not overwritten too quickly by increasing log size and retention duration.
-  - Use `wevtutil` or Group Policy to set log limits.
+  - The script gives Security, System and Application at least 100 MB each. Circular logs overwrite their oldest records when full. Existing automatic archival is preserved and needs available disk space. A previously manual-retention log switches to circular mode.
+  - Forward or export events before they age out if you need longer retention. Check the effective mode with `Get-WinEvent -ListLog Security,System,Application | Select-Object LogName,LogMode,MaximumSizeInBytes`.
 
 - **Forward Logs to Central Location (Optional)**
   - Use Windows Event Forwarding (WEF) or a third-party SIEM for centralized log monitoring and analysis.
