@@ -90,5 +90,5 @@ Write-Host "[+] Custom Event Viewer security view created at: $viewPath" -Foregr
 # -------------------------------
 # Final Output
 # -------------------------------
-Write-Host "`n[✔] Logging & Monitoring configuration completed." -ForegroundColor Green
+Write-Host "`n[+] Logging & Monitoring configuration completed." -ForegroundColor Green
 Write-Host "Tip: Configure Windows Event Forwarding or SIEM integration for centralized monitoring." -ForegroundColor Yellow
