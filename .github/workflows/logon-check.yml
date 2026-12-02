@@ -1,0 +1,41 @@
+name: Logon auditing check
+on:
+  push:
+    paths: ['guide/LoggingAndMonitoring.ps1', '.github/workflows/logon-check.yml']
+  pull_request:
+    paths: ['guide/LoggingAndMonitoring.ps1', '.github/workflows/logon-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify a failed local logon on a disposable Windows runner
+        shell: powershell
+        run: |
+          & .\guide\LoggingAndMonitoring.ps1
+          $account = 'HardeningLabTest'
+          $password = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'xA!') -AsPlainText -Force
+          New-LocalUser -Name $account -Password $password | Out-Null
+          try {
+              $start = Get-Date
+              $wrong = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'xA!') -AsPlainText -Force
+              $credential = [pscredential]::new("$env:COMPUTERNAME\$account", $wrong)
+              try { Start-Process cmd.exe -ArgumentList '/c exit' -Credential $credential -ErrorAction Stop }
+              catch { Write-Host 'Checking the Security log for the test sign-in.' }
+              $found = $false
+              for ($i = 0; $i -lt 10 -and -not $found; $i++) {
+                  Start-Sleep 1
+                  $events = Get-WinEvent -FilterHashtable @{ LogName='Security'; Id=4625; StartTime=$start } -ErrorAction SilentlyContinue
+                  foreach ($event in $events) {
+                      $fields = ([xml]$event.ToXml()).Event.EventData.Data
+                      $name = $fields | Where-Object { $_.Name -eq 'TargetUserName' }
+                      if ($name.'#text' -eq $account) { $found = $true; break }
+                  }
+              }
+              if (-not $found) { throw 'Missing 4625 for the test account.' }
+              Write-Host 'Verified Security event 4625 for the test account.'
+          } finally {
+              Remove-LocalUser -Name $account
+          }
